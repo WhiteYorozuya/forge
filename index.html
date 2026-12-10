@@ -242,11 +242,11 @@ textarea{width:100%;min-height:120px;padding:10px;font-size:13px}
     <div class="row"><button id="bCopy">Copier mes données</button><button id="bImp">Importer</button><span class="small mute" id="impMsg"></span></div>
     <textarea id="impTxt" placeholder="Colle ici une sauvegarde puis clique sur Importer" style="margin-top:10px"></textarea>
   </div>
-  <p class="small mute" style="margin-top:20px">Forge v1.3 · décembre 2026. La récupération affichée est une estimation basée sur le volume, pas un avis médical : une douleur articulaire ou inhabituelle passe avant le programme.</p>
+  <p class="small mute" style="margin-top:20px">Forge v1.4 · décembre 2026. La récupération affichée est une estimation basée sur le volume, pas un avis médical : une douleur articulaire ou inhabituelle passe avant le programme.</p>
 </section>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>
 {
 /* ---------- Données ---------- */
@@ -366,7 +366,7 @@ function fromDocs(docs){const s={sessions:[],weights:[],profile:{}};
 
 /* ---------- Sauvegarde en ligne (Supabase) ---------- */
 // Colle ici l'URL du projet et la clé publique "anon" (Supabase > Project Settings > API)
-const SUPA_URL='',SUPA_KEY='';
+const SUPA_URL='https://tjwgfxvedmirkdoyumay.supabase.co',SUPA_KEY='sb_publishable_5Eu6BmIZt1-TPMzi_nExhA_6eReyw3l';
 let sb=null,sbUser=null,lastSync=0,cloudMsg='';
 async function supaInit(){if(!SUPA_URL||!SUPA_KEY||!window.supabase){renderCloud();return}
   try{sb=supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
