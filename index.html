@@ -237,6 +237,7 @@ textarea{width:100%;min-height:120px;padding:10px;font-size:13px}
   <div class="card" style="margin-top:16px"><h3>Historique</h3><div class="hist" id="hist"></div></div>
   <div class="card" style="margin-top:16px">
     <h3>Sauvegarde</h3>
+    <div id="cloud"></div>
     <p class="small mute" id="syncTxt"></p>
     <div class="row"><button id="bCopy">Copier mes données</button><button id="bImp">Importer</button><span class="small mute" id="impMsg"></span></div>
     <textarea id="impTxt" placeholder="Colle ici une sauvegarde puis clique sur Importer" style="margin-top:10px"></textarea>
@@ -245,6 +246,7 @@ textarea{width:100%;min-height:120px;padding:10px;font-size:13px}
 </section>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 {
 /* ---------- Données ---------- */
@@ -343,8 +345,8 @@ let S={sessions:[],weights:[],profile:{}},col=null,demo=false,synced=false;
 const LS='forge-v1';
 try{const r=JSON.parse(localStorage.getItem(LS)||'null');if(r)S=r}catch(e){}
 const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}};
-function put(key,obj){saveLocal();if(col)col.doc(key).set(obj).catch(()=>{})}
-function del(key){saveLocal();if(col)col.doc(key).delete().catch(()=>{})}
+function put(key,obj){saveLocal();if(col)col.doc(key).set(obj).catch(()=>{});supaPut(key,obj)}
+function del(key){saveLocal();if(col)col.doc(key).delete().catch(()=>{});supaDel(key)}
 function fromDocs(docs){const s={sessions:[],weights:[],profile:{}};
   for(const d of docs){const v=d.data(),k=d.id;
     if(k.startsWith('s_'))s.sessions.push(v);else if(k.startsWith('w_'))s.weights.push(v);else if(k==='profile')s.profile=v}
@@ -361,6 +363,40 @@ function fromDocs(docs){const s={sessions:[],weights:[],profile:{}};
     S=fromDocs(snap.docs);saveLocal();renderAll()},()=>renderSync())
 }catch(e){renderSync()}})();
 
+
+/* ---------- Sauvegarde en ligne (Supabase) ---------- */
+// Colle ici l'URL du projet et la clé publique "anon" (Supabase > Project Settings > API)
+const SUPA_URL='',SUPA_KEY='';
+let sb=null,sbUser=null,lastSync=0,cloudMsg='';
+async function supaInit(){if(!SUPA_URL||!SUPA_KEY||!window.supabase){renderCloud();return}
+  try{sb=supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+  const{data}=await sb.auth.getSession();sbUser=data.session?data.session.user:null;
+  sb.auth.onAuthStateChange((_e,s)=>{const was=sbUser;sbUser=s?s.user:null;if(sbUser&&!was)supaSync();renderCloud()});
+  if(sbUser)supaSync();addEventListener('online',()=>{if(sbUser)supaSync()})}catch(e){cloudMsg='Connexion au serveur impossible.'}renderCloud()}
+async function supaSync(){if(!sb||!sbUser)return;cloudMsg='Synchronisation…';renderCloud();
+  const{data,error}=await sb.from('forge_docs').select('key,data');if(error){cloudMsg='Erreur : '+error.message;renderCloud();return}
+  const remote={};data.forEach(r=>remote[r.key]=r.data);
+  const local={};S.sessions.forEach(s=>local['s_'+s.ts]=s);S.weights.forEach(w=>local['w_'+w.d]=w);if(Object.keys(S.profile).length)local.profile=S.profile;
+  const up=Object.keys(local).filter(k=>!(k in remote)).map(k=>({user_id:sbUser.id,key:k,data:local[k]}));
+  if(up.length){const r=await sb.from('forge_docs').upsert(up);if(r.error){cloudMsg='Erreur : '+r.error.message;renderCloud();return}}
+  const all={...local,...remote};S=fromDocs(Object.entries(all).map(([k,v])=>({id:k,data:()=>v})));saveLocal();
+  lastSync=Date.now();cloudMsg='';renderAll()}
+function supaPut(k,o){if(sb&&sbUser)sb.from('forge_docs').upsert({user_id:sbUser.id,key:k,data:o,updated_at:new Date().toISOString()}).then(r=>{if(!r.error)lastSync=Date.now();renderCloud()})}
+function supaDel(k){if(sb&&sbUser)sb.from('forge_docs').delete().eq('key',k).then(()=>{})}
+function renderCloud(){const el=document.getElementById('cloud');if(!el)return;
+  if(!SUPA_URL){el.innerHTML='';return}
+  if(!sb){el.innerHTML='<p class="small mute">'+esc(cloudMsg||'Chargement de la sauvegarde en ligne…')+'</p>';return}
+  if(sbUser){el.innerHTML=`<p><b>Sauvegarde en ligne active</b> · ${esc(sbUser.email||'')}<br><span class="small mute">${cloudMsg?esc(cloudMsg):lastSync?'Dernière synchro : '+new Date(lastSync).toLocaleString('fr-FR'):''}</span></p>
+    <div class="row"><button id="cSync">Synchroniser maintenant</button><button id="cOut">Se déconnecter</button></div>`;
+    document.getElementById('cSync').onclick=supaSync;document.getElementById('cOut').onclick=()=>sb.auth.signOut();return}
+  el.innerHTML=`<p class="small">Connecte-toi pour sauvegarder tes progrès en ligne et les retrouver sur un autre téléphone.</p>
+    <div class="row"><input id="cMail" type="email" autocomplete="email" placeholder="Email" style="flex:1 1 14em"><input id="cPass" type="password" autocomplete="current-password" placeholder="Mot de passe (6+ caractères)" style="flex:1 1 14em"></div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="cIn">Se connecter</button><button id="cUp">Créer un compte</button></div>
+    <p class="small mute" style="margin:8px 0 0">${esc(cloudMsg)}</p>`;
+  const cred=()=>({email:document.getElementById('cMail').value.trim(),password:document.getElementById('cPass').value});
+  document.getElementById('cIn').onclick=async()=>{const{error}=await sb.auth.signInWithPassword(cred());cloudMsg=error?'Connexion refusée : '+error.message:'';renderCloud()};
+  document.getElementById('cUp').onclick=async()=>{const{data,error}=await sb.auth.signUp(cred());
+    cloudMsg=error?'Erreur : '+error.message:data.session?'':'Compte créé : ouvre le mail de confirmation, puis reviens te connecter.';renderCloud()}}
 /* ---------- Récupération ---------- */
 function sessionsForCalc(){return demo?demoSessions():S.sessions}
 function fatigueOf(s){const f={};for(const x of s.ex){const e=E[x.id];if(!e)continue;const n=x.sets.filter(z=>z.r>0).length;
@@ -562,7 +598,7 @@ function route(){const v=(location.hash||'#corps').slice(1);const ok=['corps','s
   if(ok==='progres')drawW()}
 addEventListener('hashchange',route);
 function renderAll(){renderBody();renderSeance();renderProg();loadProfileInputs();renderNut();renderProgres()}
-route();initMap();renderAll();
+route();initMap();renderAll();supaInit();
 }
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
